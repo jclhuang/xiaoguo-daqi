@@ -10,6 +10,11 @@ NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/sche
       "itunes": "http://www.itunes.com/dtds/podcast-1.0.dtd"}
 UA = {"User-Agent": "Mozilla/5.0", "Accept-Language": "en"}
 SITE = None
+# 已下架並重新上傳：舊 ID 不再收錄，播放清單殘留改寫成新 ID
+REPLACED_IDS = {"HOZTvZ4GWqk": "x-hHkB1t5n4"}
+
+def canon_id(vid):
+    return REPLACED_IDS.get(vid, vid)
 
 def load(f, default=None):
     try: return json.load(open(P(f), encoding="utf-8"))
@@ -92,7 +97,10 @@ def update_series(vids):
     lists = []
     for l in ytdlp("--print", "%(id)s\t%(title)s", f"{SITE['channelUrl']}/playlists"):
         pid, title = l.split("\t", 1)
-        ids = [x.split("\t")[0] for x in ytdlp("--print", "%(id)s", f"https://www.youtube.com/playlist?list={pid}")]
+        ids, seen = [], set()
+        for x in ytdlp("--print", "%(id)s", f"https://www.youtube.com/playlist?list={pid}"):
+            vid = canon_id(x.split("\t")[0])
+            if vid and vid not in seen: seen.add(vid); ids.append(vid)
         if ids: lists.append(dict(id=pid, title=title, url=f"https://www.youtube.com/playlist?list={pid}", videos=ids))
     if not lists: print("播放清單抓不到，保留舊資料"); return False
     old = load("data/series.json", [])
@@ -134,6 +142,10 @@ def main():
         try: cands += fallback_list()
         except Exception as e2: print("備援也失敗", e2)
     for f in cands:
+        oid = f["id"]; f["id"] = canon_id(oid)
+        if f["id"] != oid:
+            f["url"] = (f.get("url") or "").replace(oid, f["id"])
+            if f.get("thumbnail"): f["thumbnail"] = f["thumbnail"].replace(oid, f["id"])
         v = byid.get(f["id"])
         if v:
             if not v.get("published") and f.get("published"): v["published"] = utc(f["published"]); changed = True
